@@ -35,6 +35,23 @@ def test_cancel_refunds_full_total_and_voids_tickets(client, payments, alice_ord
     assert statuses == {"void"}
 
 
+def test_cannot_cancel_an_order_with_transferred_tickets(client, payments, alice_order):
+    ticket_id = alice_order["ticket_ids"][0]
+    transfer = client.post(
+        f"/tickets/{ticket_id}/transfer", json={"to_email": "bob@example.com"}, headers=ALICE
+    )
+    assert transfer.status_code == 200
+
+    resp = client.post(f"/orders/{alice_order['id']}/cancel", headers=ALICE)
+
+    assert resp.status_code == 409
+    assert resp.get_json() == {"error": "order has transferred tickets"}
+    assert payments.refunds == []
+    recipient_tickets = held_tickets(client, BOB)
+    assert [ticket["id"] for ticket in recipient_tickets] == [ticket_id]
+    assert scan(client, recipient_tickets[0]["qr_token"]).status_code == 200
+
+
 def test_only_the_buyer_can_cancel(client, alice_order):
     resp = client.post(f"/orders/{alice_order['id']}/cancel", headers=BOB)
     assert resp.status_code == 404
